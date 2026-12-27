@@ -5,9 +5,9 @@ let package = Package(
     name: "NotchAgent",
     platforms: [.macOS(.v14)],
     dependencies: [
-        // Sparkle — auto-update framework. Pinned to 2.6+ for stable
+        // Sparkle — auto-update framework. Pinned to 2.11.1 for stable
         // SPUStandardUpdaterController + ed25519 signature verification.
-        .package(url: "https://github.com/sparkle-project/Sparkle.git", from: "2.6.0"),
+        .package(url: "https://github.com/sparkle-project/Sparkle.git", exact: "2.11.1"),
         .package(url: "https://github.com/jpsim/Yams.git", from: "5.0.0"),
     ],
     targets: [

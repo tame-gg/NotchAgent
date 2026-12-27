@@ -111,27 +111,29 @@ build_mac() {
         SIGN_ID="-"
     fi
 
+    runtime=()
+    if [[ "$SIGN_ID" != "-" ]]; then runtime=(--options runtime); fi
     echo "Code signing ($SIGN_ID)..."
     # Sign embedded frameworks first (inside-out).
     SPARKLE_FW="$APP_BUNDLE/Contents/Frameworks/Sparkle.framework"
     # Sign nested helpers inside Sparkle before the framework itself.
     for xpc in "$SPARKLE_FW/Versions/B/XPCServices/"*.xpc; do
         [ -e "$xpc" ] || continue
-        codesign --force --options runtime --sign "$SIGN_ID" "$xpc"
+        codesign --force ${runtime[@]+"${runtime[@]}"} --sign "$SIGN_ID" "$xpc"
     done
     if [ -d "$SPARKLE_FW/Versions/B/Updater.app" ]; then
-        codesign --force --options runtime --sign "$SIGN_ID" "$SPARKLE_FW/Versions/B/Updater.app"
+        codesign --force ${runtime[@]+"${runtime[@]}"} --sign "$SIGN_ID" "$SPARKLE_FW/Versions/B/Updater.app"
     fi
     if [ -e "$SPARKLE_FW/Versions/B/Autoupdate" ]; then
-        codesign --force --options runtime --sign "$SIGN_ID" "$SPARKLE_FW/Versions/B/Autoupdate"
+        codesign --force ${runtime[@]+"${runtime[@]}"} --sign "$SIGN_ID" "$SPARKLE_FW/Versions/B/Autoupdate"
     fi
-    codesign --force --options runtime --sign "$SIGN_ID" "$SPARKLE_FW"
+    codesign --force ${runtime[@]+"${runtime[@]}"} --sign "$SIGN_ID" "$SPARKLE_FW"
 
     for helper in "$APP_BUNDLE/Contents/Helpers/"*; do
         [ -f "$helper" ] || continue
-        codesign --force --options runtime --sign "$SIGN_ID" "$helper"
+        codesign --force ${runtime[@]+"${runtime[@]}"} --sign "$SIGN_ID" "$helper"
     done
-    codesign --force --options runtime --sign "$SIGN_ID" --entitlements "$ENTITLEMENTS" "$APP_BUNDLE"
+    codesign --force ${runtime[@]+"${runtime[@]}"} --sign "$SIGN_ID" --entitlements "$ENTITLEMENTS" "$APP_BUNDLE"
     codesign --verify --deep --strict --verbose=2 "$APP_BUNDLE"
 
     if [ "$NOTARIZE" = true ] && [[ "$SIGN_ID" == *"Developer ID"* ]]; then

@@ -136,20 +136,8 @@ jobs:
           require_archs .build/dmg-staging/NotchAgent.app/Contents/Frameworks/Sparkle.framework/Sparkle arm64 x86_64
           ls -lh .build/NotchAgent.dmg
 
-      - name: Generate GitHub Releases appcast
-        shell: bash
-        env:
-          SPARKLE_PRIVATE_KEY: ${{ secrets.SPARKLE_PRIVATE_KEY }}
-        run: |
-          mkdir -p .build
-          if [[ -z "${SPARKLE_PRIVATE_KEY:-}" ]]; then
-            echo "::notice::SPARKLE_PRIVATE_KEY is missing; skipping Sparkle appcast generation."
-            echo "APPCAST_READY=0" >> "$GITHUB_ENV"
-            exit 0
-          fi
-          ./scripts/update-appcast.sh "$VERSION" .build/NotchAgent.dmg
-          cp appcast.xml .build/appcast.xml
-          echo "APPCAST_READY=1" >> "$GITHUB_ENV"
+      - name: Archive the signed bundle for Sparkle
+        run: ditto -c -k --keepParent .build/dmg-staging/NotchAgent.app .build/NotchAgent.zip
 
       - name: Extract release notes
         shell: bash
@@ -166,15 +154,11 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          assets=(.build/NotchAgent.dmg)
-          if [[ "${APPCAST_READY:-0}" == "1" ]]; then
-            assets+=(.build/appcast.xml)
-          fi
-
+          assets=(.build/NotchAgent.dmg .build/NotchAgent.zip)
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" "${assets[@]}" --clobber
           else
-            gh release create "$TAG" "${assets[@]}" \
+            gh release create "$TAG" --draft "${assets[@]}" \
               --title "NotchAgent $TAG" \
               --notes-file .build/release-notes.md
           fi
@@ -185,5 +169,5 @@ jobs:
           name: NotchAgent-${{ env.VERSION }}-release-assets
           path: |
             .build/NotchAgent.dmg
-            .build/appcast.xml
+            .build/NotchAgent.zip
           if-no-files-found: error

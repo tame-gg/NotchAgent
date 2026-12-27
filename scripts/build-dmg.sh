@@ -40,19 +40,10 @@ esac
 echo "==> Building $APP_NAME ${VERSION} (${BUILD_ARCH})"
 
 cd "$REPO_ROOT"
-case "$BUILD_ARCH" in
-    universal)
-        # Build for both architectures
-        swift build -c release --arch arm64
-        swift build -c release --arch x86_64
-        ;;
-    arm64)
-        swift build -c release --arch arm64
-        ;;
-esac
-
-ARM_DIR="$BUILD_DIR/arm64-apple-macosx/release"
-X86_DIR="$BUILD_DIR/x86_64-apple-macosx/release"
+arches=(--arch arm64)
+if [[ "$BUILD_ARCH" == universal ]]; then arches+=(--arch x86_64); fi
+swift build -c release "${arches[@]}"
+PRODUCTS="$(swift build -c release "${arches[@]}" --show-bin-path)"
 
 echo "==> Assembling .app bundle"
 
@@ -62,22 +53,9 @@ mkdir -p "$CONTENTS_DIR/MacOS"
 mkdir -p "$CONTENTS_DIR/Helpers"
 mkdir -p "$CONTENTS_DIR/Resources"
 
-case "$BUILD_ARCH" in
-    universal)
-        # Create universal binaries
-        lipo -create "$ARM_DIR/$TARGET_NAME" "$X86_DIR/$TARGET_NAME" \
-             -output "$CONTENTS_DIR/MacOS/$APP_NAME"
-        lipo -create "$ARM_DIR/notchagent-bridge" "$X86_DIR/notchagent-bridge" \
-             -output "$CONTENTS_DIR/Helpers/notchagent-bridge"
-        lipo -create "$ARM_DIR/notchagent-cli" "$X86_DIR/notchagent-cli" \
-             -output "$CONTENTS_DIR/Helpers/notchagent-cli"
-        ;;
-    arm64)
-        cp "$ARM_DIR/$TARGET_NAME" "$CONTENTS_DIR/MacOS/$APP_NAME"
-        cp "$ARM_DIR/notchagent-bridge" "$CONTENTS_DIR/Helpers/notchagent-bridge"
-        cp "$ARM_DIR/notchagent-cli" "$CONTENTS_DIR/Helpers/notchagent-cli"
-        ;;
-esac
+cp "$PRODUCTS/$TARGET_NAME" "$CONTENTS_DIR/MacOS/$APP_NAME"
+cp "$PRODUCTS/notchagent-bridge" "$CONTENTS_DIR/Helpers/notchagent-bridge"
+cp "$PRODUCTS/notchagent-cli" "$CONTENTS_DIR/Helpers/notchagent-cli"
 chmod +x "$CONTENTS_DIR/MacOS/$APP_NAME" "$CONTENTS_DIR/Helpers/notchagent-bridge" "$CONTENTS_DIR/Helpers/notchagent-cli"
 
 # Write Info.plist (use the root Info.plist as base, update version)
@@ -94,7 +72,7 @@ cp "$REPO_ROOT/Sources/NotchAgent/Resources/Assets.car" "$CONTENTS_DIR/Resources
 # Copy SPM resource bundles into Contents/Resources/ — putting them at the .app
 # root breaks Developer ID signing with "unsealed contents present in the bundle
 # root". Bundle.module already checks resourceURL, so this layout loads fine.
-for bundle in "$BUILD_DIR"/*/release/*.bundle; do
+for bundle in "$PRODUCTS"/*.bundle; do
     if [ -e "$bundle" ]; then
         cp -R "$bundle" "$CONTENTS_DIR/Resources/"
         break
@@ -154,20 +132,20 @@ adhoc_sign_app_for_local_permissions() {
 
     for xpc in "$SPARKLE_B"/XPCServices/*.xpc; do
         [ -e "$xpc" ] || continue
-        codesign --force --options runtime --sign - "$xpc"
+        codesign --force --sign - "$xpc"
     done
     [ -e "$SPARKLE_B/Autoupdate" ] && \
-        codesign --force --options runtime --sign - "$SPARKLE_B/Autoupdate"
+        codesign --force --sign - "$SPARKLE_B/Autoupdate"
     [ -d "$SPARKLE_B/Updater.app" ] && \
-        codesign --force --options runtime --sign - "$SPARKLE_B/Updater.app"
-    codesign --force --options runtime --sign - "$SPARKLE_FW"
+        codesign --force --sign - "$SPARKLE_B/Updater.app"
+    codesign --force --sign - "$SPARKLE_FW"
 
     for helper in "$CONTENTS_DIR"/Helpers/*; do
         [ -f "$helper" ] || continue
-        codesign --force --options runtime --sign - "$helper"
+        codesign --force --sign - "$helper"
     done
 
-    codesign --force --options runtime \
+    codesign --force \
         --entitlements "$REPO_ROOT/NotchAgent.entitlements" \
         --sign - \
         "$APP_DIR"
@@ -282,10 +260,3 @@ else
 fi
 
 echo "==> Done: $OUTPUT_DMG"
-
-if [ "${SKIP_SIGN:-0}" != "1" ] && [ "${SKIP_NOTARIZE:-0}" != "1" ]; then
-    echo ""
-    echo "==> Release checklist:"
-    echo "    1. ./scripts/update-appcast.sh ${VERSION} \"$OUTPUT_DMG\""
-    echo "    2. gh release create v${VERSION} --notes '…' \"$OUTPUT_DMG\" appcast.xml"
-fi
