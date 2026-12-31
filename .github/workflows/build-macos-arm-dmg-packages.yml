@@ -1,0 +1,81 @@
+name: build-macos-arm-dmg packages
+on:
+  workflow_call:
+    inputs:
+      version:
+        type: string
+
+jobs:
+  build:
+    if: github.repository == 'tame-gg/NotchAgent' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    name: Build unsigned ARM64 DMG
+    runs-on: [self-hosted, macOS, ARM64, m1-pro]
+    env:
+      BUILD_ARCH: arm64
+      SKIP_SIGN: "1"
+      SKIP_NOTARIZE: "1"
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Resolve version
+        shell: bash
+        env:
+          INPUT_VERSION: ${{ inputs.version }}
+        run: |
+          VERSION="$INPUT_VERSION"
+          if [ -z "$VERSION" ]; then
+            VERSION="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' Info.plist)"
+          fi
+          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
+          echo "Building version $VERSION"
+
+      - name: Select Xcode 26 or newer
+        run: |
+          XCODE_APP="$(find /Applications -maxdepth 1 -name 'Xcode_26*.app' -type d | sort | tail -n 1)"
+          XCODE_APP="${XCODE_APP:-/Applications/Xcode.app}"
+          if [ ! -d "$XCODE_APP" ]; then
+            echo "Xcode 26 or newer is required for the macOS release build"
+            exit 1
+          fi
+          echo "DEVELOPER_DIR=$XCODE_APP/Contents/Developer" >> "$GITHUB_ENV"
+
+      - name: Show build environment
+        run: |
+          sw_vers
+          xcodebuild -version
+          uname -m
+
+      - name: Verify DMG tooling
+        run: command -v hdiutil
+
+      - name: Build DMG
+        run: ./scripts/build-dmg.sh "$VERSION"
+
+      - name: Verify ARM64 app binary
+        run: |
+          require_archs() {
+            local path="$1"
+            shift
+            local archs
+            archs="$(lipo -archs "$path")"
+            echo "$path: $archs"
+            for arch in "$@"; do
+              [[ " $archs " == *" $arch "* ]]
+            done
+            test "$(wc -w <<< "$archs" | tr -d ' ')" -eq "$#"
+          }
+
+          require_archs .build/dmg-staging/NotchAgent.app/Contents/MacOS/NotchAgent arm64
+          require_archs .build/dmg-staging/NotchAgent.app/Contents/Helpers/notchagent-bridge arm64
+          require_archs .build/dmg-staging/NotchAgent.app/Contents/Helpers/notchagent-cli arm64
+          require_archs .build/dmg-staging/NotchAgent.app/Contents/Frameworks/Sparkle.framework/Sparkle arm64
+          ls -lh .build/NotchAgent.dmg
+
+      - name: Upload DMG artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: NotchAgent-${{ env.VERSION }}-${{ github.sha }}-macos-arm64-dmg
+          path: .build/NotchAgent.dmg
+          if-no-files-found: error
